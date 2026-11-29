@@ -1110,6 +1110,28 @@ static inline void sec_slot_cleanup_if_unusable(void)
 #endif /* defined(CONFIG_MCUBOOT_CLEANUP_UNUSABLE_SECONDARY) &&\
           defined(MCUBOOT_IS_SECOND_STAGE) || defined(CONFIG_SOC_NRF5340_CPUAPP) */
 
+/**
+ * Claims the secondary slot for a swap of the application that began in an
+ * earlier boot.
+ *
+ * Such a swap is continued from the status in the primary slot's trailer, not
+ * through boot_validated_swap_type(), so nothing else marks the slot. The
+ * MCUboot image shares it, finds an application image there (the one being
+ * installed, the previous one, or after a revert the rejected one) and leaves
+ * the slot to sec_slot_cleanup_if_unusable(), which erases it: the update is
+ * lost, or the image a revert needs.
+ */
+static inline void sec_slot_keep_for_app_swap(struct boot_loader_state *state)
+{
+#ifdef MCUBOOT_IS_SECOND_STAGE
+    if (BOOT_CURR_IMG(state) == CONFIG_MCUBOOT_APPLICATION_IMAGE_NUMBER) {
+        sec_slot_mark_assigned(state);
+    }
+#else
+    (void)state;
+#endif
+}
+
 #ifdef CONFIG_MCUBOOT_UUID_CID
 /**
  * Read the image UUID from the TLV.
@@ -2243,6 +2265,7 @@ boot_prepare_image_for_update(struct boot_loader_state *state,
              */
             rc = boot_complete_partial_swap(state, bs);
             assert(rc == 0);
+            sec_slot_keep_for_app_swap(state);
 #endif
             /* Attempt to read an image header from each slot. Ensure that image headers in slots
              * are aligned with headers in boot_data.
@@ -2279,6 +2302,8 @@ boot_prepare_image_for_update(struct boot_loader_state *state,
                     BOOT_SWAP_TYPE(state) = BOOT_SWAP_TYPE_FAIL;
                 } else {
                     BOOT_SWAP_TYPE(state) = bs->swap_type;
+                    /* The swap was started but has no status entry yet. */
+                    sec_slot_keep_for_app_swap(state);
                 }
             }
 
